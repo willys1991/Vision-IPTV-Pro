@@ -19,7 +19,7 @@ import java.util.*;
 
 final class TvGuideDialog extends Dialog {
     private static final long SLOT = 30 * 60_000L;
-    private static final int INK = 0xffedf3fa, MUTED = 0xffb1bfd1, ACCENT = 0xff79d8c0;
+    private static final int INK = 0xffedf3fa, MUTED = 0xffc6c6c6, ACCENT = 0xff79d8c0;
     private final MainActivity app;
     private final SimpleDateFormat clock, date;
     private final int pageSize;
@@ -52,7 +52,7 @@ final class TvGuideDialog extends Dialog {
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         root = column();
         root.setPadding(dp(10), dp(4), dp(10), dp(4));
-        root.setBackgroundColor(app.themeColor());
+        root.setBackgroundColor(app.menuSurfaceColor());
         setContentView(root);
         app.applyDialogMotion(this);
 
@@ -183,7 +183,7 @@ final class TvGuideDialog extends Dialog {
         dateButton.setContentDescription(tr("Выбрать дату, ", "Select date, ") + dateButton.getText());
         boolean groupHadFocus = focus != null && Boolean.TRUE.equals(focus.getTag());
         header.removeAllViews();
-        Button groups = cell(app.group.isEmpty() ? tr("Группы ▾", "Groups ▾") : app.group + " ▾", 0xff26374a);
+        Button groups = cell(app.group.isEmpty() ? tr("Группы ▾", "Groups ▾") : app.group + " ▾", 0xff505050);
         groups.setOnClickListener(v -> pickGroup());
         header.addView(groups, new LinearLayout.LayoutParams(nameWidth, dp(40)));
         if (groupHadFocus) groups.requestFocus();
@@ -210,7 +210,7 @@ final class TvGuideDialog extends Dialog {
             LinearLayout row = new LinearLayout(app);
             int height = dp(app.mobileUi ? 48 : 44);
             rows.addView(row, new LinearLayout.LayoutParams(-1, height));
-            Button name = cell(channel.name, channel == app.current ? 0xff24493f : 0xff1c2939);
+            Button name = cell(channel.name, channel == app.current ? 0xff36594e : 0xff484848);
             name.setTag(channel);
             name.setOnFocusChangeListener((v, focused) -> { if (focused) preview(channel, null); });
             name.setOnClickListener(v -> app.channelPage(channel));
@@ -231,7 +231,7 @@ final class TvGuideDialog extends Dialog {
                 if (p.start > now) nextStateChange = Math.min(nextStateChange, p.start);
                 if (p.end > now) nextStateChange = Math.min(nextStateChange, p.end);
                 if (archive) nextStateChange = Math.min(nextStateChange, p.start + channel.replay.days * 86_400_000L + 1);
-                Button entry = cell((archive ? "↶  " : "") + p.title, live ? 0xff24493f : p.end <= now ? 0xff1a2533 : 0xff243246);
+                Button entry = cell((archive ? "↶  " : "") + p.title, live ? 0xff36594e : p.end <= now ? 0xff3d3d3d : 0xff4b4b4b);
                 entry.setTag(p);
                 entry.setContentDescription(channel.name + ", " + clock.format(new Date(p.start)) + ", " + p.title);
                 entry.setOnFocusChangeListener((v, focused) -> { if (focused) preview(channel, p); });

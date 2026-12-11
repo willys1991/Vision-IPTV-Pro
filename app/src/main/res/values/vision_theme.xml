@@ -1,1 +1,34 @@
-<resources><style name="VisionTheme" parent="android:style/Theme.Material.NoActionBar"><item name="android:windowBackground">#101722</item><item name="android:colorAccent">#79B9F4</item><item name="android:statusBarColor">#101722</item><item name="android:navigationBarColor">#101722</item><item name="android:windowLightStatusBar">false</item></style><style name="VisionLaunchTheme" parent="VisionTheme"><item name="android:windowBackground">@drawable/vision_launch</item></style><style name="VisionDialogAnimation"><item name="android:windowEnterAnimation">@anim/vision_dialog_enter</item><item name="android:windowExitAnimation">@anim/vision_dialog_exit</item></style></resources>
+<resources>
+    <style name="VisionTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#101722</item>
+        <item name="android:colorAccent">#79B9F4</item>
+        <item name="android:statusBarColor">#101722</item>
+        <item name="android:navigationBarColor">#101722</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:alertDialogTheme">@style/VisionAlertDialogTheme</item>
+        <item name="android:dialogTheme">@style/VisionDialogTheme</item>
+    </style>
+    <style name="VisionAlertDialogTheme" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/vision_menu_background</item>
+        <item name="android:windowAnimationStyle">@style/VisionDialogAnimation</item>
+        <item name="android:colorBackground">@color/vision_menu_surface</item>
+        <item name="android:colorAccent">#79B9F4</item>
+        <item name="android:textColorPrimary">@color/vision_menu_text</item>
+        <item name="android:textColorSecondary">@color/vision_menu_muted</item>
+    </style>
+    <style name="VisionDialogTheme" parent="android:style/Theme.Material.Dialog">
+        <item name="android:windowBackground">@drawable/vision_menu_background</item>
+        <item name="android:windowAnimationStyle">@style/VisionDialogAnimation</item>
+        <item name="android:colorBackground">@color/vision_menu_surface</item>
+        <item name="android:colorAccent">#79B9F4</item>
+        <item name="android:textColorPrimary">@color/vision_menu_text</item>
+        <item name="android:textColorSecondary">@color/vision_menu_muted</item>
+    </style>
+    <style name="VisionLaunchTheme" parent="VisionTheme">
+        <item name="android:windowBackground">@drawable/vision_launch</item>
+    </style>
+    <style name="VisionDialogAnimation">
+        <item name="android:windowEnterAnimation">@anim/vision_dialog_enter</item>
+        <item name="android:windowExitAnimation">@anim/vision_dialog_exit</item>
+    </style>
+</resources>
