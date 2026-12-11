@@ -54,6 +54,7 @@ final class TvGuideDialog extends Dialog {
         root.setPadding(dp(10), dp(4), dp(10), dp(4));
         root.setBackgroundColor(app.themeColor());
         setContentView(root);
+        app.applyDialogMotion(this);
 
         LinearLayout heading = new LinearLayout(app);
         heading.setGravity(Gravity.CENTER_VERTICAL);
@@ -120,6 +121,21 @@ final class TvGuideDialog extends Dialog {
             window.setLayout(-1, -1);
         }
         tick();
+    }
+
+    @Override public boolean dispatchKeyEvent(android.view.KeyEvent event) {
+        if (event.getAction() == android.view.KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0 && !app.mobileUi) {
+            int key = event.getKeyCode();
+            if (key == android.view.KeyEvent.KEYCODE_CHANNEL_UP || key == android.view.KeyEvent.KEYCODE_PAGE_UP) {
+                changePage(-1);
+                return true;
+            }
+            if (key == android.view.KeyEvent.KEYCODE_CHANNEL_DOWN || key == android.view.KeyEvent.KEYCODE_PAGE_DOWN) {
+                changePage(1);
+                return true;
+            }
+        }
+        return super.dispatchKeyEvent(event);
     }
 
     @Override protected void onStop() {
