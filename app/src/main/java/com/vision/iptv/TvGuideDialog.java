@@ -318,7 +318,11 @@ final class TvGuideDialog extends Dialog {
             Button name = cell(label, app.mobileUi ? (channel == app.current ? 0xff294051 : 0xff222b31) : 0xff121619);
             name.setTag(channel);
             name.setOnFocusChangeListener((v, focused) -> { if (focused) { highlightRow(row); preview(channel, null); } });
-            name.setOnClickListener(v -> app.channelPage(channel));
+            name.setOnClickListener(v -> app.play(channel));
+            name.setOnLongClickListener(v -> {
+                app.channelPage(channel);
+                return true;
+            });
             FrameLayout identity = new FrameLayout(app);
             row.addView(identity, new LinearLayout.LayoutParams(nameWidth, height - dp(2)));
             identity.addView(name, new FrameLayout.LayoutParams(-1, -1));
@@ -366,10 +370,8 @@ final class TvGuideDialog extends Dialog {
                 entry.setOnClickListener(v -> {
                     preview(channel, p);
                     long selectedAt = System.currentTimeMillis();
-                    if (!app.mobileUi && p.start <= selectedAt && selectedAt < p.end) {
-                        dismiss();
+                    if (p.start <= selectedAt && selectedAt < p.end) {
                         app.play(channel);
-                        if (app.current == channel && !app.fullscreen) app.toggleFullscreen();
                     } else if (!app.mobileUi && app.canReplay(channel, p, selectedAt)) {
                         app.archive(channel, p);
                         if (app.current == channel && app.isArchive() && !app.fullscreen) app.toggleFullscreen();
