@@ -14,7 +14,12 @@ import java.util.TreeSet;
 final class GuideNavigation {
     private final MainActivity app;
     private final LinearLayout guide, strip;
-    private final ListView groups, menu;
+    private final ListView groups;
+    private final LinearLayout rail;
+    private final TextView brand;
+    private final Button[] items = new Button[6];
+    private final int compactWidth, expandedWidth;
+    private boolean expanded;
     private final Runnable groupChanged;
     private View gridFocus;
 
@@ -25,34 +30,26 @@ final class GuideNavigation {
         strip = new LinearLayout(app);
         strip.setBackgroundColor(app.getColor(R.color.vision_menu_surface));
         host.addView(strip, new FrameLayout.LayoutParams(-2, -1, Gravity.LEFT));
-        int width = Math.min(app.dp(224), app.getResources().getDisplayMetrics().widthPixels / 4);
-        menu = list(width);
-        groups = list(width);
-        String[] actions = {app.tr("Поиск", "Search"), app.tr("ТВ", "TV"), app.tr("Записи", "Recordings"),
-                app.tr("Мой список", "My list"), app.tr("Настройки", "Settings"), app.tr("Ещё", "More")};
-        populate(menu, java.util.Arrays.asList(actions));
-        menu.setOnItemClickListener((parent, view, pos, id) -> {
-            switch (pos) {
-                case 0:
-                    EditText input = new EditText(app);
-                    input.setSingleLine(true);
-                    input.setText(app.filter);
-                    new MenuPanel(app).setTitle(actions[0]).setView(input)
-                            .setPositiveButton(app.tr("Найти", "Search"), (d,w) -> {
-                                app.filter = input.getText().toString().trim();
-                                app.onlyFav = false;
-                                app.onlyUhd = false;
-                                app.group = "";
-                                applyFilter();
-                            }).setNegativeButton(app.tr("Отмена", "Cancel"), null).show();
-                    break;
-                case 1: showGroups(); break;
-                case 2: app.recordMenu(); break;
-                case 3: ProgrammeList.open(app); break;
-                case 4: app.settingsMenu(); break;
-                case 5: app.mainMenu(); break;
-            }
-        });
+        int width = app.getResources().getDisplayMetrics().widthPixels;
+        compactWidth = Math.max(app.dp(40), width * 6 / 100);
+        expandedWidth = width * 23 / 100;
+        rail = new LinearLayout(app);
+        rail.setOrientation(LinearLayout.VERTICAL);
+        rail.setBackgroundColor(0xff24272a);
+        strip.addView(rail, new LinearLayout.LayoutParams(compactWidth, -1));
+        brand = app.infoText(rail, 22, 0xff70bcf4);
+        brand.setGravity(Gravity.CENTER_VERTICAL);
+        brand.setPadding(app.dp(9), app.dp(7), 0, 0);
+        rail.addView(new View(app), new LinearLayout.LayoutParams(1, 0, 1));
+        addAction(0, "search", app.tr("Поиск", "Search"), this::search);
+        addAction(1, "tv", app.tr("ТВ", "TV"), this::showGroups);
+        addAction(2, "record", app.tr("Записи", "Recordings"), app::recordMenu);
+        addAction(3, "list", app.tr("Мой список", "My list"), () -> ProgrammeList.open(app));
+        addAction(4, "grid", app.tr("Ещё", "More"), app::mainMenu);
+        rail.addView(new View(app), new LinearLayout.LayoutParams(1, 0, 1));
+        addAction(5, "settings", app.tr("Настройки", "Settings"), app::settingsMenu);
+        groups = list(width * 27 / 100);
+        groups.setBackgroundColor(0xff16191b);
         groups.setOnItemClickListener((parent, view, pos, id) -> {
             app.onlyFav = pos == 0;
             app.onlyUhd = false;
@@ -61,6 +58,55 @@ final class GuideNavigation {
             applyFilter();
         });
         strip.setVisibility(View.GONE);
+    }
+
+    private void addAction(int i, String glyph, String label, Runnable click) {
+        Button item = new Button(app);
+        items[i] = item;
+        item.setContentDescription(label);
+        item.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        item.setSingleLine();
+        item.setAllCaps(false);
+        item.setMinWidth(0);
+        item.setMinimumWidth(0);
+        item.setTextSize(15);
+        item.setPadding(app.dp(8), 0, app.dp(4), 0);
+        app.styleTvButton(item);
+        VisionIcons icon = new VisionIcons(glyph);
+        icon.setBounds(0, 0, app.dp(18), app.dp(18));
+        item.setCompoundDrawablesRelative(icon, null, null, null);
+        item.setCompoundDrawablePadding(app.dp(12));
+        item.setOnClickListener(v -> { if (expanded) click.run(); else showMenu(); });
+        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-1, app.dp(40));
+        size.setMargins(app.dp(5), app.dp(1), app.dp(5), app.dp(1));
+        rail.addView(item, size);
+    }
+
+    private void search() {
+        EditText input = new EditText(app);
+        input.setSingleLine(true);
+        input.setText(app.filter);
+        new MenuPanel(app).setTitle(app.tr("Поиск", "Search")).setView(input)
+                .setPositiveButton(app.tr("Найти", "Search"), (d,w) -> {
+                    app.filter = input.getText().toString().trim();
+                    app.onlyFav = false;
+                    app.onlyUhd = false;
+                    app.group = "";
+                    applyFilter();
+                }).setNegativeButton(app.tr("Отмена", "Cancel"), null).show();
+    }
+
+    private void sizeRail(boolean open) {
+        expanded = open;
+        int width = open ? expandedWidth : compactWidth;
+        rail.setLayoutParams(new LinearLayout.LayoutParams(width, -1));
+        brand.setText(open ? "Vision IPTV" : "V");
+        for (Button item : items) {
+            item.setText(open ? item.getContentDescription() : "");
+            item.setFocusable(open);
+        }
+        groups.setFocusable(!open);
+        guide.setTranslationX(groups.getLayoutParams().width + width);
     }
 
     private ListView list(int width) {
@@ -97,20 +143,19 @@ final class GuideNavigation {
         labels.add(app.tr("Избранное", "Favorites"));
         labels.add(app.tr("Все каналы", "All channels"));
         labels.addAll(names);
+        int top = Math.min(guide.getHeight() / 3, Math.max(0, guide.getHeight() - app.dp(168)));
+        groups.setPadding(app.dp(8), top, app.dp(8), app.dp(6));
         populate(groups, labels);
-        menu.setVisibility(View.GONE);
+        sizeRail(false);
         strip.setVisibility(View.VISIBLE);
-        guide.setTranslationX(groups.getLayoutParams().width);
         guide.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         groups.requestFocus();
         groups.setSelection(app.onlyFav ? 0 : app.group.isEmpty() ? 1 : Math.max(1, labels.lastIndexOf(app.group)));
     }
 
     private void showMenu() {
-        menu.setVisibility(View.VISIBLE);
-        guide.setTranslationX(groups.getLayoutParams().width + menu.getLayoutParams().width);
-        menu.requestFocus();
-        menu.setSelection(1);
+        sizeRail(true);
+        items[1].requestFocus();
     }
 
     private void applyFilter() {
@@ -140,8 +185,8 @@ final class GuideNavigation {
         if ((key == KeyEvent.KEYCODE_BACK && !event.isCanceled())
                 || (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0)) {
             if (key == KeyEvent.KEYCODE_DPAD_LEFT) {
-                if (menu.getVisibility() != View.VISIBLE) showMenu();
-            } else if (menu.getVisibility() == View.VISIBLE) showGroups();
+                if (!expanded) showMenu();
+            } else if (expanded) showGroups();
             else close();
         }
         return true;

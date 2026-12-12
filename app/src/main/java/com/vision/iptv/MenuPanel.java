@@ -70,9 +70,10 @@ final class MenuPanel extends AlertDialog.Builder {
                 row.setTextSize(app.fontSize());
                 row.setTextColor(rowText(app.getColor(R.color.vision_menu_text)));
                 row.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-                row.setPadding(app.dp(20), app.dp(10), app.dp(20), app.dp(10));
+                int vertical = app.dp(app.mobileUi ? 10 : 6);
+                row.setPadding(app.dp(20), vertical, app.dp(20), vertical);
                 row.setLayoutParams(new AbsListView.LayoutParams(-1, -2));
-                row.setMinHeight(app.dp(50));
+                row.setMinHeight(app.dp(app.mobileUi ? 50 : 42));
                 if (icons != null) {
                     VisionIcons icon = new VisionIcons(icons[position]);
                     icon.setBounds(0, 0, app.dp(22), app.dp(22));
@@ -127,6 +128,10 @@ final class MenuPanel extends AlertDialog.Builder {
         back.setContentDescription(app.tr("Назад", "Back"));
         back.setPadding(0, 0, 0, 0);
         header.addView(back, new LinearLayout.LayoutParams(app.dp(48), app.dp(48)));
+        if (!app.mobileUi) {
+            back.setVisibility(View.GONE);
+            header.setPadding(app.dp(20), app.dp(18), app.dp(16), app.dp(12));
+        }
         LinearLayout captions = new LinearLayout(getContext());
         captions.setOrientation(LinearLayout.VERTICAL);
         header.addView(captions, new LinearLayout.LayoutParams(0, -2, 1));

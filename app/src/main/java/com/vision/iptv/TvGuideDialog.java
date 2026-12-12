@@ -31,7 +31,10 @@ final class TvGuideDialog extends Dialog {
     private final GuideNavigation navigation;
     private final PlayerView livePreview;
     private final Button previousPage, nextPage, previousTime, nextTime, dateButton;
-    private final TextView title, metadata, description, counter;
+    private final TextView title, metadata, description, counter, groupLabel;
+    private final ProgressBar programmeProgress;
+    private final TextView remaining;
+    private Button dateHeader;
     private final Runnable clockTick = this::tick;
     private int page, slots, nameWidth, timelineWidth;
     private long start, nextStateChange = Long.MAX_VALUE;
@@ -39,6 +42,7 @@ final class TvGuideDialog extends Dialog {
     private MainActivity.Channel selectedChannel;
     private Epg.Programme selectedProgramme;
     private Button preferred;
+    private LinearLayout highlightedRow;
 
     TvGuideDialog(MainActivity app, long when, int initialPage) {
         super(app);
@@ -50,11 +54,13 @@ final class TvGuideDialog extends Dialog {
         date = new SimpleDateFormat("EEE, d MMM", locale);
         slots = slotCount(app.getResources().getDisplayMetrics().widthPixels);
         start = when - Math.floorMod(when, SLOT);
-        if (slots >= 4 && Math.abs(when - System.currentTimeMillis()) < 60_000) start -= SLOT;
+        if (app.mobileUi && slots >= 4 && Math.abs(when - System.currentTimeMillis()) < 60_000) start -= SLOT;
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         root = column();
-        root.setPadding(dp(10), dp(4), dp(10), dp(4));
-        root.setBackgroundColor(app.menuSurfaceColor());
+        int screenWidth = app.getResources().getDisplayMetrics().widthPixels;
+        int gutter = app.mobileUi ? dp(10) : screenWidth / 60;
+        root.setPadding(gutter, app.mobileUi ? dp(4) : gutter * 2 / 3, app.mobileUi ? gutter : 0, app.mobileUi ? dp(4) : 0);
+        root.setBackgroundColor(app.mobileUi ? app.menuSurfaceColor() : 0xff121619);
         FrameLayout host = new FrameLayout(app);
         host.addView(root, new FrameLayout.LayoutParams(-1, -1));
         navigation = app.mobileUi ? null : new GuideNavigation(app, host, root, this::resetFilteredGrid);
@@ -62,19 +68,28 @@ final class TvGuideDialog extends Dialog {
         app.applyDialogMotion(this);
 
         LinearLayout overview = new LinearLayout(app);
-        overview.setGravity(Gravity.CENTER_VERTICAL);
+        overview.setGravity(app.mobileUi ? Gravity.CENTER_VERTICAL : Gravity.TOP);
         root.addView(overview);
         livePreview = app.mobileUi || app.current == null || app.locked(app.current)
                 || (app.kidsMode() && (!app.kidsAllowed(app.current) || !app.kidsTimeAllowed())) ? null : new PlayerView(app);
+        if (!app.mobileUi) {
+            FrameLayout previewBox = new FrameLayout(app);
+            previewBox.setBackground(app.channelBackground(0xff000000, 0));
+            previewBox.setClipToOutline(true);
+            int previewWidth = Math.min(screenWidth / 3, app.getResources().getDisplayMetrics().heightPixels * 3 / 5);
+            overview.addView(previewBox, new LinearLayout.LayoutParams(previewWidth, previewWidth * 9 / 16));
+            overview.setLayoutParams(new LinearLayout.LayoutParams(-1, previewWidth * 9 / 16));
+            if (livePreview != null) previewBox.addView(livePreview, new FrameLayout.LayoutParams(-1, -1));
+        }
         if (livePreview != null) {
             livePreview.setUseController(false);
             livePreview.setFocusable(false);
             livePreview.setDescendantFocusability(android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS);
             livePreview.setContentDescription(app.current.name);
-            overview.addView(livePreview, new LinearLayout.LayoutParams(dp(160), dp(90)));
+
         }
         LinearLayout info = column();
-        info.setPadding(dp(8), 0, 0, 0);
+        info.setPadding(app.mobileUi ? dp(8) : gutter * 3 / 2, app.mobileUi ? 0 : dp(4), gutter, 0);
         overview.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
         LinearLayout heading = new LinearLayout(app);
         heading.setGravity(Gravity.CENTER_VERTICAL);
@@ -86,15 +101,42 @@ final class TvGuideDialog extends Dialog {
         title.setSingleLine();
         title.setEllipsize(TextUtils.TruncateAt.END);
         heading.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        Button close = action(heading, tr("Назад", "Back"), this::dismiss);
-        close.setLayoutParams(new LinearLayout.LayoutParams(dp(78), dp(44)));
-        metadata = app.infoText(info, 13, ACCENT);
+        if (app.mobileUi) {
+            Button close = action(heading, tr("Назад", "Back"), this::dismiss);
+            close.setLayoutParams(new LinearLayout.LayoutParams(dp(78), dp(44)));
+        }
+        LinearLayout timing = new LinearLayout(app);
+        timing.setGravity(Gravity.CENTER_VERTICAL);
+        info.addView(timing);
+        metadata = new TextView(app);
+        metadata.setTextSize(14);
+        metadata.setTextColor(MUTED);
+        timing.addView(metadata);
+        programmeProgress = new ProgressBar(app, null, android.R.attr.progressBarStyleHorizontal);
+        programmeProgress.setMax(100);
+        programmeProgress.setProgressTintList(ColorStateList.valueOf(0xffb5c2c8));
+        LinearLayout.LayoutParams progressSize = new LinearLayout.LayoutParams(dp(42), dp(4));
+        progressSize.setMargins(dp(10), 0, dp(8), 0);
+        timing.addView(programmeProgress, progressSize);
+        remaining = new TextView(app);
+        remaining.setTextColor(MUTED);
+        remaining.setTextSize(14);
+        timing.addView(remaining);
+        groupLabel = new TextView(app);
+        groupLabel.setSingleLine();
+        groupLabel.setEllipsize(TextUtils.TruncateAt.END);
+        groupLabel.setGravity(Gravity.END);
+        groupLabel.setTextColor(INK);
+        groupLabel.setTextSize(14);
+        timing.addView(groupLabel, new LinearLayout.LayoutParams(0, -2, 1));
         description = app.infoText(info, 14, MUTED);
-        description.setMaxLines(2);
-        description.setMinLines(1);
+        description.setSingleLine(false);
+        description.setMaxLines(app.mobileUi ? 2 : 5);
+        description.setPadding(0, dp(4), 0, 0);
 
         LinearLayout toolbar = new LinearLayout(app);
         root.addView(toolbar);
+        if (!app.mobileUi) toolbar.setVisibility(View.GONE);
         previousTime = action(toolbar, "‹", () -> moveTime(-1));
         previousTime.setContentDescription(tr("Предыдущее время", "Earlier programmes"));
         dateButton = action(toolbar, "", this::pickDate);
@@ -121,6 +163,7 @@ final class TvGuideDialog extends Dialog {
 
         LinearLayout paging = new LinearLayout(app);
         root.addView(paging);
+        if (!app.mobileUi) paging.setVisibility(View.GONE);
         previousPage = action(paging, tr("‹ Каналы", "‹ Channels"), () -> changePage(-1));
         counter = new TextView(app);
         counter.setTextColor(MUTED);
@@ -154,7 +197,9 @@ final class TvGuideDialog extends Dialog {
             }
             View focused = getCurrentFocus();
             if (key == android.view.KeyEvent.KEYCODE_DPAD_LEFT && focused != null
-                    && focused.getTag() instanceof MainActivity.Channel) {
+                    && (focused.getTag() instanceof MainActivity.Channel
+                        || (focused.getTag() instanceof Epg.Programme
+                            && ((FrameLayout) focused.getParent()).indexOfChild(focused) == 0))) {
                 pickGroup();
                 return true;
             }
@@ -202,6 +247,7 @@ final class TvGuideDialog extends Dialog {
     }
 
     private int slotCount(int width) {
+        if (!app.mobileUi) return 4;
         return width < dp(540) ? 2 : width < dp(800) ? 4 : 6;
     }
 
@@ -220,9 +266,9 @@ final class TvGuideDialog extends Dialog {
                 || (focus.getTag() instanceof Epg.Programme);
         firstLayout = false;
         slots = slotCount(width);
-        nameWidth = Math.min(dp(180), Math.max(dp(80), width / 4));
+        nameWidth = app.mobileUi ? Math.min(dp(180), Math.max(dp(80), width / 4)) : width * 27 / 100;
         timelineWidth = width - nameWidth;
-        description.setVisibility(root.getHeight() < dp(360) ? View.GONE : View.VISIBLE);
+        description.setVisibility(app.mobileUi && root.getHeight() < dp(360) ? View.GONE : View.VISIBLE);
         int pages = Math.max(1, (app.displayed.size() + pageSize - 1) / pageSize);
         page = Math.max(0, Math.min(page, pages - 1));
         previousPage.setEnabled(page > 0);
@@ -233,8 +279,15 @@ final class TvGuideDialog extends Dialog {
         boolean groupHadFocus = focus != null && Boolean.TRUE.equals(focus.getTag());
         header.removeAllViews();
         Button groups = cell(app.group.isEmpty() ? tr("Группы ▾", "Groups ▾") : app.group + " ▾", 0xff303b43);
-        groups.setOnClickListener(v -> pickGroup());
-        header.addView(groups, new LinearLayout.LayoutParams(nameWidth, dp(40)));
+        if (app.mobileUi) groups.setOnClickListener(v -> pickGroup());
+        else {
+            dateHeader = groups;
+            groups.setBackground(headerBackground());
+            groups.setText(clockLabel());
+            groups.setContentDescription(tr("Дата и навигация телегида", "Guide date and navigation"));
+            groups.setOnClickListener(v -> guideNavigation());
+        }
+        header.addView(groups, new LinearLayout.LayoutParams(nameWidth, dp(app.mobileUi ? 40 : 34)));
         if (groupHadFocus) groups.requestFocus();
         groups.setTag(Boolean.TRUE);
         for (int i = 0; i < slots; i++) {
@@ -248,6 +301,7 @@ final class TvGuideDialog extends Dialog {
         }
 
         rows.removeAllViews();
+        highlightedRow = null;
         preferred = null;
         Button first = null, currentChoice = null;
         MainActivity.Channel oldChannel = selectedChannel;
@@ -257,26 +311,37 @@ final class TvGuideDialog extends Dialog {
         for (int i = page * pageSize; i < Math.min(app.displayed.size(), (page + 1) * pageSize); i++) {
             MainActivity.Channel channel = app.displayed.get(i);
             LinearLayout row = new LinearLayout(app);
-            int height = dp(app.mobileUi ? 48 : 44);
+            int height = app.mobileUi ? dp(48) : Math.max(dp(33), root.getHeight() / 14);
             rows.addView(row, new LinearLayout.LayoutParams(-1, height));
             row.setTag(channel);
-            String label = app.mobileUi ? channel.name : app.channelNumbers.get(channel) + "   " + channel.name;
-            Button name = cell(label, channel == app.current ? 0xff294051 : 0xff222b31);
+            String label = channel.name;
+            Button name = cell(label, app.mobileUi ? (channel == app.current ? 0xff294051 : 0xff222b31) : 0xff121619);
             name.setTag(channel);
-            name.setOnFocusChangeListener((v, focused) -> { if (focused) preview(channel, null); });
+            name.setOnFocusChangeListener((v, focused) -> { if (focused) { highlightRow(row); preview(channel, null); } });
             name.setOnClickListener(v -> app.channelPage(channel));
             FrameLayout identity = new FrameLayout(app);
             row.addView(identity, new LinearLayout.LayoutParams(nameWidth, height - dp(2)));
             identity.addView(name, new FrameLayout.LayoutParams(-1, -1));
-            if (!app.mobileUi && !app.locked(channel) && !channel.logo.isEmpty()) {
-                ImageView logo = new ImageView(app);
-                logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                logo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-                FrameLayout.LayoutParams icon = new FrameLayout.LayoutParams(dp(25), dp(25), Gravity.LEFT | Gravity.CENTER_VERTICAL);
-                icon.leftMargin = dp(4);
-                identity.addView(logo, icon);
-                name.setPadding(dp(33), 0, dp(4), 0);
-                app.logos.bind(logo, channel.logo);
+            if (!app.mobileUi) {
+                int numberWidth = Math.max(dp(28), nameWidth / 6);
+                int logoSize = Math.min(height - dp(6), nameWidth / 7);
+                TextView number = new TextView(app);
+                number.setTextColor(MUTED);
+                number.setGravity(Gravity.CENTER);
+                number.setTextSize(14);
+                number.setText(String.valueOf(app.channelNumbers.get(channel)));
+                number.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                identity.addView(number, new FrameLayout.LayoutParams(numberWidth, -1));
+                name.setPadding(numberWidth + logoSize + dp(9), 0, dp(5), 0);
+                if (!app.lightMode() && app.prefs.getBoolean("showLogos", true) && !app.locked(channel) && !channel.logo.isEmpty()) {
+                    ImageView logo = new ImageView(app);
+                    logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                    logo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                    FrameLayout.LayoutParams icon = new FrameLayout.LayoutParams(logoSize, logoSize, Gravity.LEFT | Gravity.CENTER_VERTICAL);
+                    icon.leftMargin = numberWidth;
+                    identity.addView(logo, icon);
+                    app.logos.bind(logo, channel.logo);
+                }
             }
             if (first == null) first = name;
             if (channel == app.current) currentChoice = name;
@@ -294,10 +359,10 @@ final class TvGuideDialog extends Dialog {
                 if (p.start > now) nextStateChange = Math.min(nextStateChange, p.start);
                 if (p.end > now) nextStateChange = Math.min(nextStateChange, p.end);
                 if (archive) nextStateChange = Math.min(nextStateChange, p.start + channel.replay.days * 86_400_000L + 1);
-                Button entry = cell((archive ? "↶  " : "") + p.title, live ? 0xff294051 : p.end <= now ? 0xff192126 : 0xff263037);
+                Button entry = cell((archive ? "↶  " : "") + p.title, app.mobileUi ? (live ? 0xff294051 : p.end <= now ? 0xff192126 : 0xff263037) : 0xff1d2023);
                 entry.setTag(p);
                 entry.setContentDescription(channel.name + ", " + clock.format(new Date(p.start)) + ", " + p.title);
-                entry.setOnFocusChangeListener((v, focused) -> { if (focused) preview(channel, p); });
+                entry.setOnFocusChangeListener((v, focused) -> { if (focused) { highlightRow(row); preview(channel, p); } });
                 entry.setOnClickListener(v -> {
                     preview(channel, p);
                     long selectedAt = System.currentTimeMillis();
@@ -341,6 +406,8 @@ final class TvGuideDialog extends Dialog {
         } else {
             title.setText(tr("Телепрограмма", "TV guide"));
             metadata.setText("");
+            groupLabel.setText("");
+            updateProgrammeTime(null, now);
             description.setText(tr("В этой группе нет каналов", "No channels in this group"));
         }
         updateMarker(now);
@@ -359,17 +426,26 @@ final class TvGuideDialog extends Dialog {
         button.setPadding(dp(7), 0, dp(5), 0);
         button.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         button.setText(text);
-        button.setMaxLines(2);
+        button.setMaxLines(app.mobileUi ? 2 : 1);
         button.setEllipsize(TextUtils.TruncateAt.END);
         int[] focused = {android.R.attr.state_focused}, pressed = {android.R.attr.state_pressed}, normal = {};
         StateListDrawable background = new StateListDrawable();
         background.addState(pressed, app.channelBackground(0xffc1e5ef, 0));
         background.addState(focused, app.channelBackground(0xffe4edf5, 0));
+        if (!app.mobileUi)
+            background.addState(new int[]{android.R.attr.state_activated}, app.channelBackground(0xff414345, 0));
         background.addState(normal, app.channelBackground(color, 0));
         button.setBackground(background);
         button.setTextColor(new ColorStateList(new int[][]{pressed, focused, normal},
                 new int[]{0xff142231, 0xff142231, INK}));
         return button;
+    }
+
+    private void highlightRow(LinearLayout row) {
+        if (app.mobileUi || highlightedRow == row) return;
+        if (highlightedRow != null) highlightedRow.setActivated(false);
+        row.setActivated(true);
+        highlightedRow = row;
     }
 
     private void preview(MainActivity.Channel ch, Epg.Programme programme) {
@@ -378,11 +454,49 @@ final class TvGuideDialog extends Dialog {
         Epg.Programme p = programme == null && !app.locked(ch) ? app.epg.current(app.epgId(ch)) : programme;
         title.setText(p == null || p.title.isEmpty() ? ch.name : p.title);
         String times = p == null ? "" : "    " + clock.format(new Date(p.start)) + " – " + clock.format(new Date(p.end));
-        metadata.setText(ch.name + times);
+        metadata.setText(app.mobileUi ? ch.name + times : times.trim());
+        groupLabel.setText(app.mobileUi ? "" : ch.group);
+        updateProgrammeTime(p, System.currentTimeMillis());
         description.setText(p == null ? ch.group : p.description);
     }
 
+    private void updateProgrammeTime(Epg.Programme p, long now) {
+        boolean live = !app.mobileUi && p != null && p.start <= now && now < p.end;
+        programmeProgress.setVisibility(live ? View.VISIBLE : View.GONE);
+        remaining.setVisibility(live ? View.VISIBLE : View.GONE);
+        if (live) {
+            programmeProgress.setProgress((int)(100.0 * (now - p.start) / (p.end - p.start)));
+            remaining.setText(((p.end - now + 59999) / 60000) + tr(" мин", " min"));
+        }
+    }
+
+    private StateListDrawable headerBackground() {
+        StateListDrawable bg = new StateListDrawable();
+        bg.addState(new int[]{android.R.attr.state_focused}, app.channelBackground(0xffe4edf5, 0));
+        bg.addState(new int[]{}, new ColorDrawable(0x00000000));
+        return bg;
+    }
+
+    private String clockLabel() {
+        return date.format(new Date(start)) + ", " + clock.format(new Date());
+    }
+
+    private void guideNavigation() {
+        String[] items = {tr("Выбрать дату", "Choose date"), tr("Сейчас", "Now"),
+                tr("Раньше", "Earlier"), tr("Позже", "Later"), tr("Группы", "Groups")};
+        new MenuPanel(app).setTitle(tr("Телепрограмма", "TV guide")).setItems(items, (dialog, index) -> {
+            switch (index) {
+                case 0: pickDate(); break;
+                case 1: goToNow(); break;
+                case 2: moveTime(-1); break;
+                case 3: moveTime(1); break;
+                case 4: pickGroup(); break;
+            }
+        }).show();
+    }
+
     private void updateMarker(long now) {
+        if (dateHeader != null) dateHeader.setText(clockLabel());
         boolean visible = timelineWidth > 0 && now >= start && now < start + slots * SLOT;
         nowLine.setVisibility(visible ? View.VISIBLE : View.GONE);
         if (visible) nowLine.setTranslationX(nameWidth + x(now - start));
@@ -394,6 +508,8 @@ final class TvGuideDialog extends Dialog {
         long now = System.currentTimeMillis();
         if (timelineWidth > 0 && now >= nextStateChange) refresh();
         else {
+            if (!app.mobileUi && selectedChannel != null)
+                preview(selectedChannel, selectedProgramme);
             updateMarker(now);
             scheduleTick(now);
         }
@@ -416,7 +532,7 @@ final class TvGuideDialog extends Dialog {
 
     private void goToNow() {
         long now = System.currentTimeMillis();
-        start = now - Math.floorMod(now, SLOT) - (slots >= 4 ? SLOT : 0);
+        start = now - Math.floorMod(now, SLOT) - (app.mobileUi && slots >= 4 ? SLOT : 0);
         if (app.displayed.contains(app.current)) page = app.displayed.indexOf(app.current) / pageSize;
         selectedChannel = app.current;
         selectedProgramme = app.current == null ? null : app.epg.current(app.epgId(app.current));
