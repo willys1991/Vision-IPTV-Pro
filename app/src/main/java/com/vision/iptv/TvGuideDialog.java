@@ -13,6 +13,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
 import android.widget.*;
+import androidx.media3.ui.PlayerView;
 import java.text.SimpleDateFormat;
 import java.util.*;
 
@@ -27,6 +28,7 @@ final class TvGuideDialog extends Dialog {
     private final FrameLayout table;
     private final ScrollView scroll;
     private final View nowLine;
+    private final PlayerView livePreview;
     private final Button previousPage, nextPage, previousTime, nextTime, dateButton;
     private final TextView title, metadata, description, counter;
     private final Runnable clockTick = this::tick;
@@ -55,9 +57,24 @@ final class TvGuideDialog extends Dialog {
         setContentView(root);
         app.applyDialogMotion(this);
 
+        LinearLayout overview = new LinearLayout(app);
+        overview.setGravity(Gravity.CENTER_VERTICAL);
+        root.addView(overview);
+        livePreview = app.mobileUi || app.current == null || app.locked(app.current)
+                || (app.kidsMode() && (!app.kidsAllowed(app.current) || !app.kidsTimeAllowed())) ? null : new PlayerView(app);
+        if (livePreview != null) {
+            livePreview.setUseController(false);
+            livePreview.setFocusable(false);
+            livePreview.setDescendantFocusability(android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+            livePreview.setContentDescription(app.current.name);
+            overview.addView(livePreview, new LinearLayout.LayoutParams(dp(160), dp(90)));
+        }
+        LinearLayout info = column();
+        info.setPadding(dp(8), 0, 0, 0);
+        overview.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
         LinearLayout heading = new LinearLayout(app);
         heading.setGravity(Gravity.CENTER_VERTICAL);
-        root.addView(heading);
+        info.addView(heading);
         title = new TextView(app);
         title.setTextSize(app.mobileUi ? 20 : 24);
         title.setTextColor(INK);
@@ -67,8 +84,8 @@ final class TvGuideDialog extends Dialog {
         heading.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         Button close = action(heading, tr("Назад", "Back"), this::dismiss);
         close.setLayoutParams(new LinearLayout.LayoutParams(dp(78), dp(44)));
-        metadata = app.infoText(root, 13, ACCENT);
-        description = app.infoText(root, 14, MUTED);
+        metadata = app.infoText(info, 13, ACCENT);
+        description = app.infoText(info, 14, MUTED);
         description.setMaxLines(2);
         description.setMinLines(1);
 
@@ -114,6 +131,7 @@ final class TvGuideDialog extends Dialog {
 
     @Override protected void onStart() {
         super.onStart();
+        if (livePreview != null) PlayerView.switchTargetView(app.player, app.video, livePreview);
         Window window = getWindow();
         if (window != null) {
             window.setBackgroundDrawable(new ColorDrawable(app.themeColor()));
@@ -125,6 +143,16 @@ final class TvGuideDialog extends Dialog {
     @Override public boolean dispatchKeyEvent(android.view.KeyEvent event) {
         if (event.getAction() == android.view.KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0 && !app.mobileUi) {
             int key = event.getKeyCode();
+            if (key == android.view.KeyEvent.KEYCODE_MENU && app.prefs.getInt("remote_0",app.remoteDefault(0)) == 14) {
+                app.mainMenu();
+                return true;
+            }
+            View focused = getCurrentFocus();
+            if (key == android.view.KeyEvent.KEYCODE_DPAD_LEFT && focused != null
+                    && focused.getTag() instanceof MainActivity.Channel) {
+                pickGroup();
+                return true;
+            }
             if (key == android.view.KeyEvent.KEYCODE_CHANNEL_UP || key == android.view.KeyEvent.KEYCODE_PAGE_UP) {
                 changePage(-1);
                 return true;
@@ -139,6 +167,8 @@ final class TvGuideDialog extends Dialog {
 
     @Override protected void onStop() {
         handler.removeCallbacks(clockTick);
+        if (livePreview != null && livePreview.getPlayer() != null)
+            PlayerView.switchTargetView(app.player, livePreview, app.video);
         super.onStop();
     }
 
@@ -234,7 +264,18 @@ final class TvGuideDialog extends Dialog {
                 entry.setTag(p);
                 entry.setContentDescription(channel.name + ", " + clock.format(new Date(p.start)) + ", " + p.title);
                 entry.setOnFocusChangeListener((v, focused) -> { if (focused) preview(channel, p); });
-                entry.setOnClickListener(v -> { preview(channel, p); app.programmeDetails(channel, p, this::dismiss); });
+                entry.setOnClickListener(v -> {
+                    preview(channel, p);
+                    long selectedAt = System.currentTimeMillis();
+                    if (!app.mobileUi && p.start <= selectedAt && selectedAt < p.end) {
+                        dismiss();
+                        app.play(channel);
+                        if (app.current == channel && !app.fullscreen) app.toggleFullscreen();
+                    } else if (!app.mobileUi && app.canReplay(channel, p, selectedAt)) {
+                        app.archive(channel, p);
+                        if (app.current == channel && app.isArchive() && !app.fullscreen) app.toggleFullscreen();
+                    } else app.programmeDetails(channel, p, this::dismiss);
+                });
                 entry.setOnLongClickListener(v -> { app.programmeActions(channel, p); return true; });
                 int left = x(Math.max(start, p.start) - start);
                 int right = x(Math.min(start + slots * SLOT, p.end) - start);
@@ -355,20 +396,14 @@ final class TvGuideDialog extends Dialog {
     }
 
     private void pickGroup() {
-        TreeSet<String> groups = new TreeSet<>();
-        for (MainActivity.Channel ch : app.channels) if (!app.hidden(ch)) groups.add(ch.group);
-        ArrayList<String> choices = new ArrayList<>();
-        choices.add(tr("Все группы", "All groups"));
-        choices.addAll(groups);
-        new MenuPanel(app).setTitle(tr("Группы каналов", "Channel groups"))
-                .setItems(choices.toArray(new String[0]), (d, i) -> {
-                    app.group = i == 0 ? "" : choices.get(i);
-                    app.onlyUhd = false;
-                    app.render();
-                    page = 0;
-                    scroll.scrollTo(0, 0);
-                    refresh();
-                }).show();
+        app.groups(() -> {
+            page = 0;
+            selectedChannel = null;
+            selectedProgramme = null;
+            firstLayout = true;
+            scroll.scrollTo(0, 0);
+            refresh();
+        });
     }
 
     private void pickDate() {

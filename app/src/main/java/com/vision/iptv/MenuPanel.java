@@ -3,7 +3,9 @@ package com.vision.iptv;
 import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.DialogInterface;
+import android.content.res.ColorStateList;
 import android.graphics.Typeface;
+import android.view.KeyEvent;
 import android.graphics.drawable.ColorDrawable;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -20,6 +22,26 @@ final class MenuPanel extends AlertDialog.Builder {
     private String subtitle = "";
     private String[] icons;
     private String[] details;
+    private int selectedRow = ListView.INVALID_POSITION;
+    private int selectedTop;
+    private boolean navigation;
+    private Runnable leftAction;
+
+    MenuPanel navigationSide() { navigation = true; return this; }
+    MenuPanel initialRow(int row) { selectedRow = row; return this; }
+    MenuPanel onLeft(Runnable action) { leftAction = action; return this; }
+
+    private ColorStateList rowText(int normal) {
+        return new ColorStateList(new int[][] {
+                {android.R.attr.state_selected}, {android.R.attr.state_pressed}, {}
+        }, new int[] {0xff171b1e, 0xff171b1e, normal});
+    }
+
+    private void rememberRow(ListView list, int position) {
+        selectedRow = position;
+        View row = list.getChildAt(position - list.getFirstVisiblePosition());
+        selectedTop = row == null ? 0 : row.getTop() - list.getPaddingTop();
+    }
 
     MenuPanel(MainActivity app) {
         super(app, R.style.VisionAlertDialogTheme);
@@ -46,7 +68,7 @@ final class MenuPanel extends AlertDialog.Builder {
                 row.setSingleLine(false);
                 row.setEllipsize(null);
                 row.setTextSize(app.fontSize());
-                row.setTextColor(app.getColor(R.color.vision_menu_text));
+                row.setTextColor(rowText(app.getColor(R.color.vision_menu_text)));
                 row.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
                 row.setPadding(app.dp(20), app.dp(10), app.dp(20), app.dp(10));
                 row.setLayoutParams(new AbsListView.LayoutParams(-1, -2));
@@ -62,7 +84,7 @@ final class MenuPanel extends AlertDialog.Builder {
                             labels[position] + "\n" + details[position]);
                     int start = labels[position].length() + 1;
                     label.setSpan(new android.text.style.RelativeSizeSpan(.83f), start, label.length(), 0);
-                    label.setSpan(new android.text.style.ForegroundColorSpan(app.getColor(R.color.vision_menu_muted)),
+                    label.setSpan(new android.text.style.TextAppearanceSpan(null, 0, -1, rowText(app.getColor(R.color.vision_menu_muted)), null),
                             start, label.length(), 0);
                     row.setText(label);
                 }
@@ -71,6 +93,7 @@ final class MenuPanel extends AlertDialog.Builder {
         };
         super.setAdapter(rows, (dialog, position) -> {
             // A child opened by this row can return to the same parent and selection.
+            rememberRow(((AlertDialog) dialog).getListView(), position);
             AlertDialog previous = app.openingMenu;
             app.openingMenu = (AlertDialog) dialog;
             try {
@@ -120,10 +143,11 @@ final class MenuPanel extends AlertDialog.Builder {
         });
         dialog.setOnShowListener(d -> {
             attach(app, dialog);
+            if (navigation && dialog.getWindow() != null) dialog.getWindow().setGravity(Gravity.START | Gravity.TOP);
             ListView list = dialog.getListView();
             if (list != null) {
                 list.setDivider(null);
-                list.setSelector(new ColorDrawable(app.getColor(R.color.vision_menu_focus)));
+                list.setSelector(app.channelBackground(app.getColor(R.color.vision_menu_focus), 0));
                 list.setDrawSelectorOnTop(false);
                 if (list.getChoiceMode() != ListView.CHOICE_MODE_NONE) {
                     for (int i = 0; i < list.getChildCount(); i++) styleChoice(list.getChildAt(i));
@@ -132,7 +156,22 @@ final class MenuPanel extends AlertDialog.Builder {
                         @Override public void onChildViewRemoved(View group, View child) { }
                     });
                 }
-                if (!app.mobileUi) list.requestFocus();
+                if (!app.mobileUi) {
+                    list.requestFocus();
+                    if (selectedRow >= 0 && selectedRow < list.getCount())
+                        list.setSelectionFromTop(selectedRow, selectedTop);
+                }
+                if (leftAction != null) list.setOnKeyListener((v, key, event) -> {
+                    if (key != KeyEvent.KEYCODE_DPAD_LEFT) return false;
+                    if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                        rememberRow(list, list.getSelectedItemPosition());
+                        AlertDialog previous = app.openingMenu;
+                        app.openingMenu = dialog;
+                        try { leftAction.run(); } finally { app.openingMenu = previous; }
+                        dialog.dismiss();
+                    }
+                    return true;
+                });
             }
         });
         return dialog;
