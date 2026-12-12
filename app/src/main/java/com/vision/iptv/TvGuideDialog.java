@@ -28,6 +28,7 @@ final class TvGuideDialog extends Dialog {
     private final FrameLayout table;
     private final ScrollView scroll;
     private final View nowLine;
+    private final GuideNavigation navigation;
     private final PlayerView livePreview;
     private final Button previousPage, nextPage, previousTime, nextTime, dateButton;
     private final TextView title, metadata, description, counter;
@@ -54,7 +55,10 @@ final class TvGuideDialog extends Dialog {
         root = column();
         root.setPadding(dp(10), dp(4), dp(10), dp(4));
         root.setBackgroundColor(app.menuSurfaceColor());
-        setContentView(root);
+        FrameLayout host = new FrameLayout(app);
+        host.addView(root, new FrameLayout.LayoutParams(-1, -1));
+        navigation = app.mobileUi ? null : new GuideNavigation(app, host, root, this::resetFilteredGrid);
+        setContentView(host);
         app.applyDialogMotion(this);
 
         LinearLayout overview = new LinearLayout(app);
@@ -141,6 +145,7 @@ final class TvGuideDialog extends Dialog {
     }
 
     @Override public boolean dispatchKeyEvent(android.view.KeyEvent event) {
+        if (navigation != null && navigation.handle(event)) return true;
         if (event.getAction() == android.view.KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0 && !app.mobileUi) {
             int key = event.getKeyCode();
             if (key == android.view.KeyEvent.KEYCODE_MENU && app.prefs.getInt("remote_0",app.remoteDefault(0)) == 14) {
@@ -153,6 +158,21 @@ final class TvGuideDialog extends Dialog {
                 pickGroup();
                 return true;
             }
+            if (key == android.view.KeyEvent.KEYCODE_DPAD_RIGHT && focused != null
+                    && focused.getTag() instanceof Epg.Programme && nextTime.isEnabled()) {
+                FrameLayout track = (FrameLayout) focused.getParent();
+                if (track.indexOfChild(focused) == track.getChildCount() - 1) {
+                    long nextStart = start + slots * SLOT;
+                    selectedProgramme = null;
+                    for (Epg.Programme p : app.epg.forChannel(app.epgId(selectedChannel))) {
+                        if (p.end > nextStart) { selectedProgramme = p; break; }
+                    }
+                    start = Math.min(nextStart, Math.floorDiv(System.currentTimeMillis() + Epg.WEEK, SLOT) * SLOT);
+                    refresh();
+                    return true;
+                }
+            }
+            if (focused != null && pageAtEdge(focused, key)) return true;
             if (key == android.view.KeyEvent.KEYCODE_CHANNEL_UP || key == android.view.KeyEvent.KEYCODE_PAGE_UP) {
                 changePage(-1);
                 return true;
@@ -239,11 +259,25 @@ final class TvGuideDialog extends Dialog {
             LinearLayout row = new LinearLayout(app);
             int height = dp(app.mobileUi ? 48 : 44);
             rows.addView(row, new LinearLayout.LayoutParams(-1, height));
-            Button name = cell(channel.name, channel == app.current ? 0xff294051 : 0xff222b31);
+            row.setTag(channel);
+            String label = app.mobileUi ? channel.name : app.channelNumbers.get(channel) + "   " + channel.name;
+            Button name = cell(label, channel == app.current ? 0xff294051 : 0xff222b31);
             name.setTag(channel);
             name.setOnFocusChangeListener((v, focused) -> { if (focused) preview(channel, null); });
             name.setOnClickListener(v -> app.channelPage(channel));
-            row.addView(name, new LinearLayout.LayoutParams(nameWidth, height - dp(2)));
+            FrameLayout identity = new FrameLayout(app);
+            row.addView(identity, new LinearLayout.LayoutParams(nameWidth, height - dp(2)));
+            identity.addView(name, new FrameLayout.LayoutParams(-1, -1));
+            if (!app.mobileUi && !app.locked(channel) && !channel.logo.isEmpty()) {
+                ImageView logo = new ImageView(app);
+                logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                logo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                FrameLayout.LayoutParams icon = new FrameLayout.LayoutParams(dp(25), dp(25), Gravity.LEFT | Gravity.CENTER_VERTICAL);
+                icon.leftMargin = dp(4);
+                identity.addView(logo, icon);
+                name.setPadding(dp(33), 0, dp(4), 0);
+                app.logos.bind(logo, channel.logo);
+            }
             if (first == null) first = name;
             if (channel == app.current) currentChoice = name;
             if (channel == oldChannel) preferred = name;
@@ -301,7 +335,7 @@ final class TvGuideDialog extends Dialog {
             if (preferred.getTag() instanceof MainActivity.Channel) preview((MainActivity.Channel) preferred.getTag(), null);
             else {
                 LinearLayout row = (LinearLayout) ((FrameLayout) preferred.getParent()).getParent();
-                preview((MainActivity.Channel) row.getChildAt(0).getTag(), (Epg.Programme) preferred.getTag());
+                preview((MainActivity.Channel) row.getTag(), (Epg.Programme) preferred.getTag());
             }
             if (restoreFocus && !app.mobileUi) preferred.requestFocus();
         } else {
@@ -396,14 +430,42 @@ final class TvGuideDialog extends Dialog {
     }
 
     private void pickGroup() {
-        app.groups(() -> {
-            page = 0;
-            selectedChannel = null;
-            selectedProgramme = null;
-            firstLayout = true;
-            scroll.scrollTo(0, 0);
-            refresh();
-        });
+        if (navigation != null) navigation.showGroups();
+        else app.groups(this::resetFilteredGrid);
+    }
+
+    private void resetFilteredGrid() {
+        page = 0;
+        selectedChannel = null;
+        selectedProgramme = null;
+        firstLayout = true;
+        scroll.scrollTo(0, 0);
+        refresh();
+    }
+
+    private boolean pageAtEdge(View focus, int key) {
+        if (!(focus.getTag() instanceof MainActivity.Channel) && !(focus.getTag() instanceof Epg.Programme))
+            return false;
+        if (key != android.view.KeyEvent.KEYCODE_DPAD_UP && key != android.view.KeyEvent.KEYCODE_DPAD_DOWN)
+            return false;
+        View row = focus;
+        while (row.getParent() instanceof View && row.getParent() != rows) row = (View) row.getParent();
+        int index = rows.indexOfChild(row);
+        int step = key == android.view.KeyEvent.KEYCODE_DPAD_UP ? -1 : 1;
+        if (step < 0 && (index != 0 || page == 0)) return false;
+        if (step > 0 && (index != rows.getChildCount() - 1 || (page + 1) * pageSize >= app.displayed.size()))
+            return false;
+        long anchor = selectedProgramme == null ? 0 : Math.max(start, selectedProgramme.start);
+        page += step;
+        int destination = step < 0 ? (page + 1) * pageSize - 1 : page * pageSize;
+        selectedChannel = app.displayed.get(destination);
+        selectedProgramme = null;
+        if (anchor > 0 && !app.locked(selectedChannel))
+            for (Epg.Programme p : app.epg.forChannel(app.epgId(selectedChannel))) {
+                if (p.start <= anchor && anchor < p.end) { selectedProgramme = p; break; }
+            }
+        refresh();
+        return true;
     }
 
     private void pickDate() {
